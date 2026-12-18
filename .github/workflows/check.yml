@@ -4,7 +4,7 @@ on:
     - cron: '*/10 * * * *'
   workflow_dispatch:
 concurrency:
-  group: yogalert-state
+  group: yogalert-check
   cancel-in-progress: false
 permissions:
   contents: write
@@ -26,4 +26,4 @@ jobs:
           REGISTER_TOKEN: ${{ secrets.REGISTER_TOKEN }}
           GITHUB_REF_NAME: ${{ github.event.repository.default_branch }}
       - if: always()
-        run: scripts/save-state.sh
+        run: scripts/save-state.sh theirs

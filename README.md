@@ -34,6 +34,6 @@ lives in `state.json` on a `state` branch of this repo.
 `npm test` runs offline tests against `testData.js`. To run a real check from any machine:
 
 ```bash
-NTFY_TOPIC=your-topic node bin/check.js   # state in ./state/state.json
+NTFY_TOPIC=your-topic node bin/check.js   # state in ./state/classes
 node bin/register.js "<class id>"          # mark a class registered
 ```
