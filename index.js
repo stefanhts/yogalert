@@ -2,9 +2,8 @@ import axios from 'axios';
 import { buildFeedUrl, parseClasses } from './lib/classes.js';
 import { decide } from './lib/state.js';
 import { sendPush } from './lib/notify.js';
-import { realStore } from './lib/aws.js';
 
-const REQUIRED = ['NTFY_TOPIC', 'TABLE_NAME', 'REGISTER_URL', 'REGISTER_TOKEN'];
+const REQUIRED = ['NTFY_TOPIC'];
 
 export function createHandler({ http, store, now, env }) {
   return async () => {
@@ -13,6 +12,10 @@ export function createHandler({ http, store, now, env }) {
     const { data } = await http.get(buildFeedUrl(now()));
     if (!Array.isArray(data)) throw new Error('Unexpected feed response (not an array)');
 
+    // The "I'm registered" button needs a repo-scoped token; without one, alerts just omit it.
+    const register = env.REGISTER_TOKEN && env.GITHUB_REPOSITORY
+      ? { repo: env.GITHUB_REPOSITORY, token: env.REGISTER_TOKEN, ref: env.GITHUB_REF_NAME || 'main' }
+      : null;
     let notified = 0;
     const errors = [];
     for (const cls of parseClasses(data, now())) {
@@ -22,8 +25,7 @@ export function createHandler({ http, store, now, env }) {
       // Push first: if it fails, no state is written and the next run retries.
       try {
         await sendPush({
-          http, topic: env.NTFY_TOPIC, cls,
-          registerUrl: env.REGISTER_URL, token: env.REGISTER_TOKEN,
+          http, topic: env.NTFY_TOPIC, cls, register,
         });
         await store.markNotified(cls);
         notified++;
@@ -36,6 +38,3 @@ export function createHandler({ http, store, now, env }) {
     return { notified };
   };
 }
-
-export const handler = (event) =>
-  createHandler({ http: axios, store: realStore(process.env.TABLE_NAME), now: () => new Date(), env: process.env })(event);

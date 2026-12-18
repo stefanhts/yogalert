@@ -6,7 +6,7 @@ const cls = (spots) => ({
   id: 'abc|2026-03-22T10:00:00-04:00', title: 'Flow and Glow with Bre',
   start: '2026-03-22T10:00:00-04:00', spots, bookUrl: 'https://app.rockgympro.com/b/widget/?a=offering&x=1',
 });
-const base = { topic: 'secret-topic', registerUrl: 'https://fn.example/', token: 'tok' };
+const base = { topic: 'secret-topic', register: { repo: 'me/yogalert', ref: 'main', token: 'tok' } };
 
 function fakeHttp() {
   const calls = [];
@@ -23,13 +23,18 @@ test('posts to ntfy topic with class text and singular/plural spots', async () =
   assert.match(http.calls[1].body, /: 3 spots\n/);
 });
 
-test('has Book and "I\'m registered" actions with encoded id and token', async () => {
+test('has Book and "I\'m registered" actions that dispatch the register workflow', async () => {
   const http = fakeHttp();
   await sendPush({ ...base, http, cls: cls(2) });
   const h = http.calls[0].config.headers;
   assert.equal(h.Click, cls(2).bookUrl);
   assert.match(h.Actions, /view, Book, https:\/\/app\.rockgympro\.com/);
-  assert.ok(h.Actions.includes("http, I'm registered, https://fn.example/?id=abc%7C2026-03-22T10%3A00%3A00-04%3A00&token=tok, method=POST, clear=true"));
+  const a = h.Actions;
+  assert.ok(a.includes("http, I'm registered, https://api.github.com/repos/me/yogalert/actions/workflows/register.yml/dispatches"));
+  assert.ok(a.includes('method=POST'));
+  assert.ok(a.includes('headers.Authorization=Bearer tok'));
+  assert.ok(a.includes(`body='{"ref":"main","inputs":{"id":"abc|2026-03-22T10:00:00-04:00"}}'`));
+  assert.ok(a.includes('clear=true'));
   assert.equal(h.Title, undefined);
 });
 
@@ -47,8 +52,8 @@ test('no bookUrl -> no Click header and no Book action, push still sent', async 
   assert.match(h.Actions, /^http, I'm registered/);
 });
 
-test('token is URL-encoded in the register action', async () => {
+test('no register config -> only the Book action', async () => {
   const http = fakeHttp();
-  await sendPush({ ...base, token: 'a&b,c', http, cls: cls(1) });
-  assert.ok(http.calls[0].config.headers.Actions.includes('token=a%26b%2Cc'));
+  await sendPush({ http, topic: 't', cls: cls(1), register: null });
+  assert.equal(http.calls[0].config.headers.Actions, `view, Book, ${cls(1).bookUrl}`);
 });

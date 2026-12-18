@@ -4,30 +4,36 @@ Pushes a phone notification (via [ntfy.sh](https://ntfy.sh)) when a "Flow and Gl
 class at Iron City Boulders has an open spot. Each alert has **Book** and **I'm registered**
 buttons; tapping the latter silences that class.
 
+Runs as a scheduled GitHub Action. State (which classes you were alerted about or registered for)
+lives in `state.json` on a `state` branch of this repo.
+
 ## Setup
 
 1. **Phone:** install the ntfy app and subscribe to a long random topic, e.g. `yogalert-<random>`.
-   Anyone who knows the topic name can read it, so keep it secret.
-2. **DynamoDB:** create a table, on-demand, partition key `id` (String). Enable TTL on attribute `ttl`.
-3. **IAM:** give both Lambda roles `dynamodb:GetItem`, `PutItem`, `DeleteItem` on that table.
-4. **Package:** `npm ci --omit=dev` and zip the repo (`index.js`, `register.js`, `lib/`, `node_modules/`, `package.json`).
-5. **Lambdas** (Node 20+):
-   - `yogalert-check`, handler `index.handler`
-   - `yogalert-register`, handler `register.handler`, with a **Function URL** (auth type NONE; the token is the auth)
-6. **Environment variables** (both functions):
+   Anyone who knows the topic can read it. Keep it secret.
+2. **Repo secrets** (Settings > Secrets and variables > Actions):
    - `NTFY_TOPIC`: your topic
-   - `TABLE_NAME`: the table
-   - `REGISTER_URL`: the register function's URL (with trailing `/`)
-   - `REGISTER_TOKEN`: random secret, e.g. `openssl rand -hex 16`
-7. **Schedule:** EventBridge rule `rate(10 minutes)` targeting `yogalert-check`.
+   - `REGISTER_TOKEN` (optional, enables the "I'm registered" button): a fine-grained personal access
+     token limited to this one repository with **Actions: Read and write** and nothing else.
+     It is embedded in the notification button, so keep its scope that small. Without it, alerts
+     just omit the button; you can still run the **register** workflow by hand with a class id.
+3. Enable Actions. The `check` workflow runs every 10 minutes (GitHub's cron is best-effort and can
+   run late) and can be started by hand from the Actions tab.
 
 ## Behavior
 
 - Alerts when a matching class appears with spots, or when its spot count goes up.
 - If a class goes Full and later reopens, it alerts again.
-- Tapping **I'm registered** stores `registered` for that class; it never alerts again.
-  To undo, delete that item in the DynamoDB console.
+- **I'm registered** stores `registered` for that class; it never alerts again. To undo, delete that
+  entry from `state.json` on the `state` branch.
+- GitHub disables scheduled workflows after 60 days without repository activity; state commits
+  count as activity, but if the workflow is ever disabled, re-enable it in the Actions tab.
 
-## Development
+## Local / development
 
-`npm test` runs offline tests against `testData.js`.
+`npm test` runs offline tests against `testData.js`. To run a real check from any machine:
+
+```bash
+NTFY_TOPIC=your-topic node bin/check.js   # state in ./state/state.json
+node bin/register.js "<class id>"          # mark a class registered
+```

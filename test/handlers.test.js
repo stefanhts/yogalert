@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import data from '../testData.js';
 import { createHandler } from '../index.js';
-import { createRegisterHandler } from '../register.js';
+import { registerClass } from '../register.js';
 
-const env = { NTFY_TOPIC: 't', TABLE_NAME: 'T', REGISTER_URL: 'https://fn/', REGISTER_TOKEN: 'tok' };
+const env = { NTFY_TOPIC: 't', GITHUB_REPOSITORY: 'me/yogalert', REGISTER_TOKEN: 'tok' };
 const now = () => new Date('2025-03-01T00:00:00Z');
 
 function setup({ state = {}, feed = data, postFails = false, e = env } = {}) {
@@ -64,29 +64,31 @@ test('full class with prior notified state is cleared', async () => {
   assert.deepEqual(s.cleared, [idOf(full)]);
 });
 
-test('register handler: wrong token -> 403, nothing written', async () => {
+test('registerClass marks registered with ttl 30 days out', async () => {
   const calls = [];
-  const h = createRegisterHandler({ store: { markRegistered: async (...a) => calls.push(a) }, env, now });
-  for (const q of [{ id: 'x', token: 'bad' }, { id: 'x' }, { token: 'tok' }, undefined]) {
-    assert.equal((await h({ queryStringParameters: q })).statusCode, 403);
-  }
-  assert.equal(calls.length, 0);
-});
-
-test('register handler: right token -> 200 and markRegistered(id, ttl)', async () => {
-  const calls = [];
-  const h = createRegisterHandler({ store: { markRegistered: async (...a) => calls.push(a) }, env, now });
-  const r = await h({ queryStringParameters: { id: 'x|y', token: 'tok' } });
-  assert.equal(r.statusCode, 200);
+  await registerClass({ markRegistered: async (...a) => calls.push(a) }, 'x|y', now);
   assert.deepEqual(calls, [['x|y', Math.floor(now().getTime() / 1000) + 30 * 86400]]);
 });
 
-test('register handler: ttl outlives a class further out than 30 days', async () => {
+test('registerClass ttl outlives a class further out than 30 days', async () => {
   const calls = [];
-  const h = createRegisterHandler({ store: { markRegistered: async (...a) => calls.push(a) }, env, now });
   const id = 'abc|2025-04-20T10:00:00-04:00';
-  await h({ queryStringParameters: { id, token: 'tok' } });
+  await registerClass({ markRegistered: async (...a) => calls.push(a) }, id, now);
   assert.equal(calls[0][1], Date.parse('2025-04-20T10:00:00-04:00') / 1000 + 86400);
+});
+
+test('registerClass rejects an empty id', async () => {
+  await assert.rejects(registerClass({ markRegistered: async () => {} }, '', now), /id/i);
+});
+
+test('push includes the register action when token and repo are set', async () => {
+  const bodies = [];
+  const run = createHandler({
+    http: { get: async () => ({ data }), post: async (u, b, c) => bodies.push(c.headers.Actions) },
+    store: { get: async () => undefined, markNotified: async () => {}, clear: async () => {} }, now, env,
+  });
+  await run();
+  assert.match(bodies[0], /repos\/me\/yogalert\/actions\/workflows\/register\.yml\/dispatches/);
 });
 
 test('one failing push does not block later classes; error thrown at the end', async () => {
