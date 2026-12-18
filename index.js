@@ -1,58 +1,40 @@
 import axios from 'axios';
-import AWS from 'aws-sdk'
+import { buildFeedUrl, parseClasses } from './lib/classes.js';
+import { decide } from './lib/state.js';
+import { sendPush } from './lib/notify.js';
 
-const URL = "https://app.rockgympro.com/b/widget/?a=fcfeed&&widget_guid=d2e233ef271944e98b16c6514f333784&random=67da1276ea490&iframeid=rgpiframe67da12764abe2&mode=e&feed_limited_to_category_guid=&start=1740286800&end=1743912000&_=1742344823015";
-const SEARCH_TEXT = "Flow and Glow with Bre";
-const SNS_TOPIC_ARN = "<my-topic>";
-AWS.config.update({ region: "us-east-1" });
-const sns = new AWS.SNS();
+const REQUIRED = ['NTFY_TOPIC'];
 
-async function getData() {
-    try {
-        const response = await axios.get(URL);
-        return response.data;
-    } catch (error) {
-        console.error("Error fetching data:", error);
-        return [];
+export function createHandler({ http, store, now, env }) {
+  return async () => {
+    for (const k of REQUIRED) if (!env[k]) throw new Error(`Missing env var ${k}`);
+
+    const { data } = await http.get(buildFeedUrl(now()));
+    if (!Array.isArray(data)) throw new Error('Unexpected feed response (not an array)');
+
+    // The "I'm registered" button needs a repo-scoped token; without one, alerts just omit it.
+    const register = env.REGISTER_TOKEN && env.GITHUB_REPOSITORY
+      ? { repo: env.GITHUB_REPOSITORY, token: env.REGISTER_TOKEN, ref: env.GITHUB_REF_NAME || 'main' }
+      : null;
+    let notified = 0;
+    const errors = [];
+    for (const cls of parseClasses(data, now())) {
+      const action = decide(cls, await store.get(cls.id));
+      if (action === 'clear') await store.clear(cls.id);
+      if (action !== 'notify') continue;
+      // Push first: if it fails, no state is written and the next run retries.
+      try {
+        await sendPush({
+          http, topic: env.NTFY_TOPIC, cls, register,
+        });
+        await store.markNotified(cls);
+        notified++;
+      } catch (err) {
+        errors.push(err);
+      }
     }
+    if (errors.length) throw new Error(`${errors.length} notification(s) failed: ${errors.map((e) => e.message).join('; ')}`);
+    console.log(`Checked feed, sent ${notified} notification(s)`);
+    return { notified };
+  };
 }
-
-export const handler = async (data) => {
-    try {
-        const data = await getData();
-
-        const matchingEvents = data
-            .filter(
-                (item) => item.title.includes(SEARCH_TEXT) && !item.title.includes("Full"))
-            .map((item) => {
-                const match = item.title.match(/(\d+) spaces/);
-                const openings = match ? parseInt(match[1], 10) : 0;
-                return {
-                    date: item.start.split("T")[0],
-                    openings
-                };
-            });
-
-        if (matchingEvents.length > 0) {
-            console.log(`✅ Found ${matchingEvents.length} event(s):`, matchingEvents);
-
-            // Format event details for notification
-            const events = matchingEvents.map((item) => `${item.date}: ${openings} spots`).join("\n");
-            const message = `🚀 Open Yoga Sessions: \n ${events}`;
-
-            // Send SNS Notification
-            await sns
-                .publish({
-                    Message: message,
-                    TopicArn: SNS_TOPIC_ARN,
-                })
-                .promise();
-
-            console.log("📩 Notification Sent via AWS SNS!");
-        } else {
-            console.log(`❌ No open slots for "${SEARCH_TEXT}".`);
-        }
-    } catch (error) {
-        console.error("Error processing Lambda function:", error);
-    }
-};

@@ -1,0 +1,29 @@
+name: check
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: yogalert-state
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: scripts/load-state.sh
+      - run: node bin/check.js
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          REGISTER_TOKEN: ${{ secrets.REGISTER_TOKEN }}
+          GITHUB_REF_NAME: ${{ github.event.repository.default_branch }}
+      - if: always()
+        run: scripts/save-state.sh

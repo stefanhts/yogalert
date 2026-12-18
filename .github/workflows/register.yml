@@ -1,0 +1,26 @@
+name: register
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Class id (from the notification button)
+        required: true
+concurrency:
+  group: yogalert-state
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: scripts/load-state.sh
+      - run: node bin/register.js "$CLASS_ID"
+        env:
+          CLASS_ID: ${{ inputs.id }}
+      - run: scripts/save-state.sh
