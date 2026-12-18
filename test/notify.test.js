@@ -37,3 +37,18 @@ test('propagates ntfy failure', async () => {
   const http = { post: async () => { throw new Error('boom'); } };
   await assert.rejects(sendPush({ ...base, http, cls: cls(1) }), /boom/);
 });
+
+test('no bookUrl -> no Click header and no Book action, push still sent', async () => {
+  const http = fakeHttp();
+  await sendPush({ ...base, http, cls: { ...cls(2), bookUrl: '' } });
+  const h = http.calls[0].config.headers;
+  assert.equal(h.Click, undefined);
+  assert.ok(!h.Actions.includes('Book'));
+  assert.match(h.Actions, /^http, I'm registered/);
+});
+
+test('token is URL-encoded in the register action', async () => {
+  const http = fakeHttp();
+  await sendPush({ ...base, token: 'a&b,c', http, cls: cls(1) });
+  assert.ok(http.calls[0].config.headers.Actions.includes('token=a%26b%2Cc'));
+});

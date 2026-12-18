@@ -14,18 +14,24 @@ export function createHandler({ http, store, now, env }) {
     if (!Array.isArray(data)) throw new Error('Unexpected feed response (not an array)');
 
     let notified = 0;
+    const errors = [];
     for (const cls of parseClasses(data, now())) {
       const action = decide(cls, await store.get(cls.id));
       if (action === 'clear') await store.clear(cls.id);
       if (action !== 'notify') continue;
       // Push first: if it fails, no state is written and the next run retries.
-      await sendPush({
-        http, topic: env.NTFY_TOPIC, cls,
-        registerUrl: env.REGISTER_URL, token: env.REGISTER_TOKEN,
-      });
-      await store.markNotified(cls);
-      notified++;
+      try {
+        await sendPush({
+          http, topic: env.NTFY_TOPIC, cls,
+          registerUrl: env.REGISTER_URL, token: env.REGISTER_TOKEN,
+        });
+        await store.markNotified(cls);
+        notified++;
+      } catch (err) {
+        errors.push(err);
+      }
     }
+    if (errors.length) throw new Error(`${errors.length} notification(s) failed: ${errors.map((e) => e.message).join('; ')}`);
     console.log(`Checked feed, sent ${notified} notification(s)`);
     return { notified };
   };

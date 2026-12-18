@@ -9,7 +9,7 @@ so it stops alerting for that class.
 - Checker Lambda runs on a schedule, fetches the feed for now -> +60 days.
 - Match `/flow and glo(w)? with br(e|i)/i`; parse "N spaces"; alert only when N > 0.
 - One ntfy.sh push per class with buttons: Book (opens booking page), I'm registered.
-- Dedupe via DynamoDB: alert only when a class is new or its spot count went up from 0;
+- Dedupe via DynamoDB: alert only when a class is new or its spot count rises above the last notified count (state is cleared when it goes Full);
   never alert for classes marked registered.
 - Second Lambda (Function URL, secret token) handles "I'm registered" and writes `registered`.
 

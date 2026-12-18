@@ -88,3 +88,16 @@ test('register handler: ttl outlives a class further out than 30 days', async ()
   await h({ queryStringParameters: { id, token: 'tok' } });
   assert.equal(calls[0][1], Date.parse('2025-04-20T10:00:00-04:00') / 1000 + 86400);
 });
+
+test('one failing push does not block later classes; error thrown at the end', async () => {
+  const mk = (n, guid) => ({ title: `Flow and Glow with Bre<br> <em>${n} spaces</em>`, start: `2025-04-0${n}T10:00:00-04:00`, offeringGUID: guid, popupHTML: '' });
+  const feed = [mk(1, 'aaa'), mk(2, 'bbb')];
+  const notified = [];
+  const run = createHandler({
+    http: { get: async () => ({ data: feed }), post: async (u, body) => { if (/1 spot\n/.test(body)) throw new Error('bad one'); } },
+    store: { get: async () => undefined, markNotified: async (c) => notified.push(c.id), clear: async () => {} },
+    now, env,
+  });
+  await assert.rejects(run(), /bad one/);
+  assert.deepEqual(notified, ['bbb|2025-04-02T10:00:00-04:00']);
+});
